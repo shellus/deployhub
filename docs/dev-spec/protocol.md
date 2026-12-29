@@ -19,11 +19,21 @@
 
 服务端按以下顺序识别 Bearer 令牌：
 
-1. **静态管理/发布令牌**：匹配 Worker Secret `PUBLISH_TOKENS_JSON`（支持配置全局发布令牌、只读 `status` 令牌或限定 `allowed_apps` 的项目级令牌，适用于 CNB 或其他 CI 平台）。
+1. **静态管理/发布令牌**：匹配 Worker Secret `PUBLISH_TOKENS_JSON`（支持配置全局发布令牌、只读令牌或限定 `allowed_apps` 的项目级令牌，适用于 CNB 或其他 CI 平台）。Secret 只保存令牌的 SHA-256 摘要：
+   ```json
+   [
+     { "name": "ops", "scope": "publish", "sha256": "<64 位十六进制>" },
+     { "name": "viewer", "scope": "read", "sha256": "<64 位十六进制>" },
+     { "name": "cnb-demo", "scope": "publish", "allowed_apps": ["demo-api"], "sha256": "<64 位十六进制>" }
+   ]
+   ```
+   限定 `allowed_apps` 的令牌只能看到对应应用的状态与发布单；访问其他应用的发布单返回 `404`。
 2. **GitHub Actions OIDC JWT 免密鉴权**：当令牌为三段式 JWT 且 `iss == "https://token.actions.githubusercontent.com"` 时：
    - 向 `https://token.actions.githubusercontent.com/.well-known/jwks` 获取并缓存公钥验证 RS256 签名、`exp` 与 `aud == "deployhub"`（客户端请求 OIDC 令牌时指定 `audience=deployhub`）；
    - 校验 `repository_owner` 属于 Worker 配置的 `ALLOWED_GITHUB_OWNERS` 白名单；
-   - 默认校验声明的应用名 `app` 与仓库名一致（或满足映射表），且仅允许分支引用（`ref_type == "branch"`）发布对应 `branch` 主题，防止分支伪造越权触发 `main` 生产环境。
+   - 默认校验声明的应用名 `app` 与仓库名（小写）一致，或命中 Worker 变量 `GITHUB_APP_MAP_JSON`（如 `{"example-org/demo-monorepo":["demo-api","demo-web"]}`）；
+   - 仅允许 `refs/heads/*` 引用发布同名 `branch` 主题，并拒绝全部 `pull_request*` 事件，防止分支伪造越权触发 `main` 生产环境；
+   - OIDC 令牌有效期仅数分钟，发布端在长部署期间须自动续取。
 
 ### 2. 宿主机 WebSocket 鉴权
 
@@ -32,7 +42,7 @@
 - `X-Deployhub-Host: <host_id>`
 - `Authorization: Bearer <host_token>`
 
-Worker 在升级 WebSocket 前校验 `HOST_TOKENS_JSON` 中 `host_id -> sha256(host_token)` 的绑定关系；校验失败直接拒绝升级并返回 `401`，不唤醒或污染连接池。
+Worker 在升级 WebSocket 前校验 Secret `HOST_TOKENS_JSON`（`{"prod-node-1":"<sha256(host_token) 十六进制>"}`）中的绑定关系；校验失败直接拒绝升级并返回 `401`，不唤醒或污染连接池。
 
 ---
 
@@ -75,10 +85,46 @@ Worker 在升级 WebSocket 前校验 `HOST_TOKENS_JSON` 中 `host_id -> sha256(h
     "actor": "github:example-org/demo-api#run_1024",
     "status": "running",
     "target_hosts": ["prod-node-1"],
-    "created_at": 1798443289332
+    "created_at": 1798443289332,
+    "completed_at": null
   }
 }
 ```
+
+请求体约束：拒绝未知字段；`message` 不超过 1024 字符，`author` 不超过 128 字符；`metadata` 为最多 32 项的扁平对象，值仅限不超过 256 字符的字符串、数字或布尔值，且字符串不得包含 `://`。
+
+### `GET /api/v1/publications/{id}` 响应
+
+```json
+{
+  "publication": { "id": "pub_01j...", "status": "running" },
+  "receipts": [
+    {
+      "host_id": "prod-node-1",
+      "targeted": true,
+      "status": "running",
+      "exit_code": null,
+      "detail": "",
+      "log_dropped_bytes": 0,
+      "started_at": 1798443289400,
+      "completed_at": null
+    }
+  ],
+  "logs": [{ "host_id": "prod-node-1", "offset": 0, "text": "拉取镜像...\n" }],
+  "next_offset": 16,
+  "log_bytes": 16
+}
+```
+
+- `offset` 是整张发布单内跨主机统一递增的 UTF-8 字节偏移；下一次请求直接传入 `next_offset`。
+- 单次响应最多返回约 `256 KiB` 日志；仅当 `status` 不为 `running` 且 `next_offset >= log_bytes` 时读取完毕。
+- 分片的 `offset` 大于预期值时，差值即为中继已淘汰的日志字节数。
+- `wait_ms` 期间一旦出现新日志或任一回执状态变化即提前返回。
+- `targeted` 为 `false` 的回执来自发布时离线、事后追平的主机，不影响发布单结论。
+
+### 错误响应
+
+非 2xx 响应统一为 `{ "error": { "code": "forbidden", "message": "..." } }`，`code` 取值：`invalid_request`（400）、`unauthorized`（401）、`forbidden`（403）、`not_found`（404）、`method_not_allowed`（405）、`payload_too_large`（413）、`upgrade_required`（426）、`internal` / `server_misconfigured`（500）、`jwks_unavailable`（503）。
 
 ---
 
@@ -96,22 +142,30 @@ Worker 在升级 WebSocket 前校验 `HOST_TOKENS_JSON` 中 `host_id -> sha256(h
     "subscriptions": ["main/demo-api", "staging/billing-worker"],
     "baselines": {
       "main/demo-api": "91eca1c..."
-    }
+    },
+    "active_publications": ["pub_01j..."]
   }
   ```
-- **`receipt_start`**：`{ "type": "receipt_start", "publication_id": "pub_01j...", "topic": "main/demo-api", "version": "7e03646..." }`
-- **`receipt_log`**：`{ "type": "receipt_log", "publication_id": "pub_01j...", "chunk": "线上健康检查通过...\n" }`
+  `active_publications` 列出本进程仍在执行、排队或回执尚未确认的发布单。中继据此对账：未列出的未完成回执若仍对应保留版本，则在 `welcome` 中以 `awaiting_receipt: true` 要求重跑；已被新版本取代的记为 `skipped`；不再订阅的记为 `failed`。
+- **`baselines`**（首次订阅登记初始基线后上报）：`{ "type": "baselines", "baselines": { "main/demo-api": "7e03646..." } }`
+- 三种回执帧均携带 `attempt_id`（单次执行的随机标识）与 `seq`（该次执行内从 `1` 递增）。中继忽略 `seq` 不大于已收到值的帧，宿主机重连后据此补发且不会产生重复日志；新的 `attempt_id` 从 `seq` 为 `1` 开始并覆盖该主机此前的回执。
+- **`receipt_start`**：`{ "type": "receipt_start", "publication_id": "pub_01j...", "attempt_id": "K7Q...", "seq": 1 }`
+- **`receipt_log`**：`{ "type": "receipt_log", "publication_id": "pub_01j...", "attempt_id": "K7Q...", "seq": 2, "chunk": "线上健康检查通过...\n" }`（单片不超过 `8 KiB` 原始输出，单帧不超过 `64 KiB`）
 - **`receipt_done`**：
   ```json
   {
     "type": "receipt_done",
     "publication_id": "pub_01j...",
+    "attempt_id": "K7Q...",
+    "seq": 3,
     "topic": "main/demo-api",
     "version": "7e03646...",
     "status": "succeeded",
-    "exit_code": 0
+    "exit_code": 0,
+    "detail": ""
   }
   ```
+  `status` 取 `succeeded`、`failed` 或 `skipped`；跳过原因（已部署或已被更新的版本取代）写入 `detail`。
 
 ### 2. 中继总台 -> 宿主机
 
@@ -129,11 +183,14 @@ Worker 在升级 WebSocket 前校验 `HOST_TOKENS_JSON` 中 `host_id -> sha256(h
         "message": "feat: add health commit metadata",
         "author": "octocat",
         "metadata": {},
-        "publication_id": "pub_01j..."
+        "publication_id": "pub_01j...",
+        "awaiting_receipt": false
       }
-    ]
+    ],
+    "receipts": [{ "publication_id": "pub_01j...", "attempt_id": "K7Q...", "last_seq": 2 }]
   }
   ```
+  `receipts` 返回 `active_publications` 中各执行已收到的最大 `seq`，宿主机从其后续传。
 - **`publish`**（实时广播新发布单）：
   ```json
   {
@@ -149,6 +206,9 @@ Worker 在升级 WebSocket 前校验 `HOST_TOKENS_JSON` 中 `host_id -> sha256(h
     "metadata": {}
   }
   ```
+- **`receipt_ack`**（确认 `receipt_done` 已入库，宿主机随后释放缓存）：`{ "type": "receipt_ack", "publication_id": "pub_01j...", "attempt_id": "K7Q..." }`
+
+关闭码 `4000` 表示同一 `host_id` 的新连接已取代当前连接。
 
 ---
 

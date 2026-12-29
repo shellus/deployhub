@@ -1,0 +1,18 @@
+// 通用模板：真实域名与账号信息只写入被 Git 忽略的 wrangler.local.jsonc
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "deployhub",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "COORDINATOR", "class_name": "DeployHubCoordinator" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeployHubCoordinator"] }],
+  "vars": {
+    // 允许以 GitHub Actions OIDC 发布的仓库所有者，逗号分隔；留空表示关闭 OIDC 发布
+    "ALLOWED_GITHUB_OWNERS": "",
+    // 仓库名与应用名不一致时的映射：{"example-org/demo-monorepo":["demo-api","demo-web"]}
+    "GITHUB_APP_MAP_JSON": "{}"
+  }
+  // Secrets（wrangler secret put）：PUBLISH_TOKENS_JSON、HOST_TOKENS_JSON
+}
