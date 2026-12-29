@@ -12,7 +12,7 @@ async function sign(body: string, secret = WEBHOOK_SECRET): Promise<string> {
 function payload(run: Record<string, unknown> = {}, repository = "example-org/demo-api", action = "completed") {
   return {
     action,
-    repository: { full_name: repository },
+    repository: { full_name: repository, default_branch: "main" },
     workflow_run: {
       id: 2000, run_attempt: 1, name: "ci", path: ".github/workflows/ci.yml", event: "push", conclusion: "success",
       head_branch: "main", head_sha: "abc123", head_repository: { full_name: repository },
@@ -63,7 +63,7 @@ describe("GitHub Webhook", () => {
     expect((await api("/api/v1/webhooks/github")).status).toBe(405);
   });
 
-  it("忽略外部 PR、失败运行、未登记的仓库或工作流及其他事件", async () => {
+  it("忽略外部 PR、失败运行、标签、未登记的仓库或工作流及其他事件", async () => {
     const topics = async () => (await (await api("/api/v1/status")).json<any>()).topics;
     const before = await topics();
     expect(await ignored(await deliver(payload(), { "X-GitHub-Event": "ping" }))).toBe("event");
@@ -73,6 +73,7 @@ describe("GitHub Webhook", () => {
     expect(await ignored(await deliver(payload({ path: ".github/workflows/lint.yml" })))).toBe("workflow");
     expect(await ignored(await deliver(payload({ event: "pull_request" })))).toBe("not_push");
     expect(await ignored(await deliver(payload({ head_repository: { full_name: "stranger/demo-api" } })))).toBe("not_push");
+    expect(await ignored(await deliver(payload({ head_branch: "v1.0.0" })))).toBe("branch");
     expect(await topics()).toEqual(before);
   });
 

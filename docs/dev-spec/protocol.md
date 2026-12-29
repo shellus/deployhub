@@ -104,10 +104,10 @@ Worker 在升级 WebSocket 前校验 Secret `HOST_TOKENS_JSON`（`{"prod-node-1"
 
 - 事件为 `workflow_run`，`action` 为 `completed` 且 `conclusion` 为 `success`；
 - 仓库与工作流文件路径命中 Worker 变量 `GITHUB_WEBHOOK_WORKFLOWS_JSON`（如 `{"example-org/demo-api":".github/workflows/ci.yml"}`）；
-- 运行由本仓库的分支 `push` 触发，外部 PR 的运行不会发布；
+- 运行由本仓库默认分支的 `push` 触发，外部 PR、标签与其他分支的运行不会发布；
 - 对应主题的保留版本不是来自 `run_id` 更大的运行，避免乱序完成或重复投递使线上回退。
 
-其余签名有效的事件返回 `200` 与 `{ "ignored": "<原因>" }`，原因取 `event`、`not_successful`、`workflow`、`not_push` 或 `stale`。请求体上限为 `1 MiB`。
+其余签名有效的事件返回 `200` 与 `{ "ignored": "<原因>" }`，原因取 `event`、`not_successful`、`workflow`、`not_push`、`branch` 或 `stale`。请求体上限为 `1 MiB`。
 
 发布单字段：`branch`、`version` 取运行的 `head_branch` 与 `head_sha`；`app` 规则与 OIDC 相同（`GITHUB_APP_MAP_JSON` 或仓库名），映射多个应用时逐个发布；`metadata` 含 `run_id`、`run_attempt` 与 `workflow`，与 `gh-pub` 一致。
 

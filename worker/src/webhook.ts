@@ -41,6 +41,8 @@ export async function parseGithubWebhook(request: Request, body: Uint8Array, env
   if (!workflow || run.path !== workflow) return { ignored: "workflow" };
   // 外部 PR 的运行同样会以本仓库名义投递，只接受本仓库分支推送
   if (run.event !== "push" || text(object(run.head_repository).full_name).toLowerCase() !== repository) return { ignored: "not_push" };
+  // 标签推送的 event 同为 push 且 head_branch 为标签名，载荷中无法区分，故只接受默认分支
+  if (!run.head_branch || run.head_branch !== object(payload.repository).default_branch) return { ignored: "branch" };
   if (!Number.isSafeInteger(run.id)) throw new HttpError(400, "invalid_request", "workflow_run.id 无效");
 
   const runId = String(run.id);
