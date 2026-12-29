@@ -49,13 +49,17 @@ deployhub cnb-pub
 deployhub pub --branch main --app demo-api --version 7e03646 --message "fix: health check"
 ```
 
-### 3. 版本与在线状态查询（`status`）
+### 3. GitHub Webhook 触发
+
+代码仓库无需包含任何部署步骤：指定的 GitHub Actions 工作流在分支推送后运行成功，GitHub 即通知中继服务端发布 `<branch>/<app>`。配置方法见[架构规范](docs/dev-spec/architecture.md#维护流程)。
+
+### 4. 版本与在线状态查询（`status`）
 
 ```bash
 deployhub status          # 加 --json 输出结构化结果
 ```
 
-### 4. 退出码
+### 5. 退出码
 
 | 退出码 | 含义 |
 |--------|------|

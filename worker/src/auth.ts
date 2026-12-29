@@ -22,7 +22,7 @@ const CLOCK_SKEW_S = 60;
 const unauthorized = (message: string) => new HttpError(401, "unauthorized", message);
 const forbidden = (message: string) => new HttpError(403, "forbidden", message);
 
-function parseConfig<T>(raw: string | undefined, name: string, fallback: T): T {
+export function parseConfig<T>(raw: string | undefined, name: string, fallback: T): T {
   if (!raw) return fallback;
   try {
     return JSON.parse(raw) as T;
@@ -68,6 +68,13 @@ export async function authenticateHost(request: Request, env: Env): Promise<stri
   const expected = Object.hasOwn(hosts, hostId) ? hosts[hostId] : undefined;
   if (!matchesHash(await sha256(token), expected)) throw unauthorized("宿主机凭据无效");
   return hostId;
+}
+
+/** 仓库可发布的应用名：优先取映射表，否则为仓库名；repository 须为小写 owner/name。 */
+export function appsOfRepository(repository: string, env: Env): string[] {
+  const map = parseConfig<Record<string, string[]>>(env.GITHUB_APP_MAP_JSON, "GITHUB_APP_MAP_JSON", {});
+  const mapped = Object.entries(map).find(([repo]) => repo.toLowerCase() === repository)?.[1];
+  return mapped ?? [repository.slice(repository.indexOf("/") + 1)];
 }
 
 type Jwk = JsonWebKey & { kid?: string };
@@ -136,12 +143,10 @@ async function verifyGithubOidc(token: string, env: Env): Promise<Principal> {
   }
 
   const repository = String(claims.repository ?? "").toLowerCase();
-  const map = parseConfig<Record<string, string[]>>(env.GITHUB_APP_MAP_JSON, "GITHUB_APP_MAP_JSON", {});
-  const mapped = Object.entries(map).find(([repo]) => repo.toLowerCase() === repository)?.[1];
   return {
     actor: `github:${String(claims.repository)}#run_${String(claims.run_id)}`,
     canPublish: true,
-    apps: mapped ?? [repository.slice(repository.indexOf("/") + 1)],
+    apps: appsOfRepository(repository, env),
     branch,
   };
 }

@@ -7,7 +7,14 @@ export const TOKENS = {
   host2: "test-host-2",
 };
 
+export const WEBHOOK_SECRET = "test-webhook-secret";
+
 export const TEST_BINDINGS = {
+  GITHUB_WEBHOOK_SECRET: WEBHOOK_SECRET,
+  GITHUB_WEBHOOK_WORKFLOWS_JSON: JSON.stringify({
+    "example-org/demo-api": ".github/workflows/ci.yml",
+    "example-org/mono": ".github/workflows/ci.yml",
+  }),
   ALLOWED_GITHUB_OWNERS: "example-org",
   GITHUB_APP_MAP_JSON: JSON.stringify({ "example-org/mono": ["mono-web", "mono-api"] }),
   PUBLISH_TOKENS_JSON: JSON.stringify([

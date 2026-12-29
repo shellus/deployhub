@@ -35,7 +35,11 @@
    - 仅允许 `refs/heads/*` 引用发布同名 `branch` 主题，并拒绝全部 `pull_request*` 事件，防止分支伪造越权触发 `main` 生产环境；
    - OIDC 令牌有效期仅数分钟，发布端在长部署期间须自动续取。
 
-### 2. 宿主机 WebSocket 鉴权
+### 2. GitHub Webhook 签名
+
+`POST /api/v1/webhooks/github` 不使用 Bearer 令牌，以 Worker Secret `GITHUB_WEBHOOK_SECRET` 校验 `X-Hub-Signature-256`（请求体的 HMAC-SHA256）；未配置该 Secret 时接口返回 `404`。
+
+### 3. 宿主机 WebSocket 鉴权
 
 宿主机连接 `wss://<domain>/ws` 时通过请求头提供：
 
@@ -53,6 +57,7 @@ Worker 在升级 WebSocket 前校验 Secret `HOST_TOKENS_JSON`（`{"prod-node-1"
 | `GET /api/v1/health` | 公开 | 返回 `{ "status": "ok", "server_time": 1798443289332 }` |
 | `GET /api/v1/status` | 发布或只读令牌 | 返回在线/离线主机清单、各主题保留版本与各主机当前已部署基线 |
 | `POST /api/v1/publications` | 发布令牌 / GitHub OIDC | 创建发布单、刷新主题保留版本并唤醒全部订阅该主题的在线主机 |
+| `POST /api/v1/webhooks/github` | Webhook 签名 | 接收 GitHub `workflow_run` 事件并创建发布单 |
 | `GET /api/v1/publications/{id}` | 发布或只读令牌 | 查询发布单汇总状态及各主机增量日志（支持 `?offset=<int>&wait_ms=<0..20000>`） |
 
 ### `POST /api/v1/publications` 请求与响应
@@ -92,6 +97,19 @@ Worker 在升级 WebSocket 前校验 Secret `HOST_TOKENS_JSON`（`{"prod-node-1"
 ```
 
 请求体约束：拒绝未知字段；`message` 不超过 1024 字符，`author` 不超过 128 字符；`metadata` 为最多 32 项的扁平对象，值仅限不超过 256 字符的字符串、数字或布尔值，且字符串不得包含 `://`。
+
+### `POST /api/v1/webhooks/github`
+
+仅当以下条件全部满足时创建发布单，返回 `201` 与 `{ "publications": [...] }`：
+
+- 事件为 `workflow_run`，`action` 为 `completed` 且 `conclusion` 为 `success`；
+- 仓库与工作流文件路径命中 Worker 变量 `GITHUB_WEBHOOK_WORKFLOWS_JSON`（如 `{"example-org/demo-api":".github/workflows/ci.yml"}`）；
+- 运行由本仓库的分支 `push` 触发，外部 PR 的运行不会发布；
+- 对应主题的保留版本不是来自 `run_id` 更大的运行，避免乱序完成或重复投递使线上回退。
+
+其余签名有效的事件返回 `200` 与 `{ "ignored": "<原因>" }`，原因取 `event`、`not_successful`、`workflow`、`not_push` 或 `stale`。请求体上限为 `1 MiB`。
+
+发布单字段：`branch`、`version` 取运行的 `head_branch` 与 `head_sha`；`app` 规则与 OIDC 相同（`GITHUB_APP_MAP_JSON` 或仓库名），映射多个应用时逐个发布；`metadata` 含 `run_id`、`run_attempt` 与 `workflow`，与 `gh-pub` 一致。
 
 ### `GET /api/v1/publications/{id}` 响应
 

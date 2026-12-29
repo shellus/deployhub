@@ -12,7 +12,9 @@
     // 允许以 GitHub Actions OIDC 发布的仓库所有者，逗号分隔；留空表示关闭 OIDC 发布
     "ALLOWED_GITHUB_OWNERS": "",
     // 仓库名与应用名不一致时的映射：{"example-org/demo-monorepo":["demo-api","demo-web"]}
-    "GITHUB_APP_MAP_JSON": "{}"
+    "GITHUB_APP_MAP_JSON": "{}",
+    // 允许以 Webhook 触发发布的仓库及其工作流文件：{"example-org/demo-api":".github/workflows/ci.yml"}
+    "GITHUB_WEBHOOK_WORKFLOWS_JSON": "{}"
   }
-  // Secrets（wrangler secret put）：PUBLISH_TOKENS_JSON、HOST_TOKENS_JSON
+  // Secrets（wrangler secret put）：PUBLISH_TOKENS_JSON、HOST_TOKENS_JSON，启用 Webhook 时另加 GITHUB_WEBHOOK_SECRET
 }

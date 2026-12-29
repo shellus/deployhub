@@ -1,5 +1,6 @@
 import { authenticate, authenticateHost } from "./auth";
 import { HttpError, MAX_BODY_BYTES, MAX_WAIT_MS, parsePublishInput } from "./protocol";
+import { MAX_WEBHOOK_BYTES, parseGithubWebhook } from "./webhook";
 
 export { DeployHubCoordinator } from "./coordinator";
 
@@ -14,16 +15,21 @@ const json = (body: unknown, status = 200) =>
   });
 
 /** 边读边计数，避免缺失或伪造 Content-Length 时读入超限请求体。 */
-async function readJson(request: Request): Promise<unknown> {
+async function readBody(request: Request, limit: number): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of request.body ?? []) {
     size += chunk.byteLength;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, "payload_too_large", "请求体超过 64 KiB");
+    if (size > limit) throw new HttpError(413, "payload_too_large", `请求体超过 ${limit / 1024} KiB`);
     chunks.push(chunk);
   }
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());
+}
+
+async function readJson(request: Request): Promise<unknown> {
+  const body = await readBody(request, MAX_BODY_BYTES);
   try {
-    return JSON.parse(await new Blob(chunks).text());
+    return JSON.parse(new TextDecoder().decode(body));
   } catch {
     throw new HttpError(400, "invalid_request", "请求体不是合法 JSON");
   }
@@ -74,6 +80,18 @@ async function route(request: Request, env: Env): Promise<Response> {
       throw new HttpError(403, "forbidden", "branch 与 OIDC 引用不一致");
     }
     return json({ publication: await hub().createPublication(input, principal.actor) }, 201);
+  }
+
+  if (url.pathname === "/api/v1/webhooks/github") {
+    requireMethod(request, "POST");
+    const result = await parseGithubWebhook(request, await readBody(request, MAX_WEBHOOK_BYTES), env);
+    if ("ignored" in result) return json(result);
+    const publications = [];
+    for (const input of result.inputs) {
+      const publication = await hub().createPublicationUnlessStale(input, result.actor);
+      if (publication) publications.push(publication);
+    }
+    return publications.length > 0 ? json({ publications }, 201) : json({ ignored: "stale" });
   }
 
   const id = /^\/api\/v1\/publications\/([a-zA-Z0-9_-]{1,64})$/.exec(url.pathname)?.[1];

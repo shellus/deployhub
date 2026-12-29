@@ -157,6 +157,16 @@ export class DeployHubCoordinator extends DurableObject<Env> {
 
   // ---- HTTP 侧（由 Worker 入口完成鉴权与输入校验后调用） ----
 
+  /** 保留版本来自更晚的 CI 运行时返回 null，避免乱序完成或重复投递使线上回退到旧版本。 */
+  async createPublicationUnlessStale(input: PublishInput, actor: string) {
+    const [retained] = this.sql
+      .exec<RetainedRow>("SELECT * FROM retained_topics WHERE topic = ?", `${input.branch}/${input.app}`)
+      .toArray();
+    const retainedRun = retained ? Number((JSON.parse(retained.metadata_json) as Metadata).run_id) : NaN;
+    if (retainedRun > Number(input.metadata.run_id)) return null;
+    return this.createPublication(input, actor);
+  }
+
   async createPublication(input: PublishInput, actor: string) {
     const now = Date.now();
     const topic = `${input.branch}/${input.app}`;

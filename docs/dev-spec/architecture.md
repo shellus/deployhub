@@ -11,7 +11,7 @@
 
 ## 规则
 
-- **无制品存储**：Worker 与 Durable Object 不绑定对象存储桶，不接收任何构建二进制或压缩包上传，单条控制请求体上限固定为 `64 KiB`。
+- **无制品存储**：Worker 与 Durable Object 不绑定对象存储桶，不接收任何构建二进制或压缩包上传，单条控制请求体上限固定为 `64 KiB`（GitHub Webhook 载荷为 `1 MiB`）。
 - **单主题串行、跨主题受控并发**：同一订阅主机对同一 `<branch>/<app>` 的执行严格串行；若执行期间同一主题又到达更新的 `version`，仅保留最新一条待执行版本（合并中间过时排队项），执行完毕后立即追平至该最新版本。
 - **WebSocket 休眠零空载消耗**：Durable Object 必须使用 `ctx.acceptWebSocket(ws, tags)` 接管连接，并通过 `ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"))` 由边缘底层自动应答保活帧，确保无发布任务期间不唤醒 Durable Object 计算实例。
 - **两段式异步发布规避网关超时**：禁止以单条长阻塞 HTTP POST 等待宿主机执行完成；发布端先通过 `POST /api/v1/publications` 创建发布单，再以短轮询（`GET /api/v1/publications/{id}?offset=<byte_offset>&wait_ms=15000`）增量读取日志，彻底规避边缘网关 100 秒单请求超时上限。
@@ -72,7 +72,7 @@ stateDiagram-v2
 
 ## 低成本迁移出口
 
-`deployhub` 的 Cloudflare 专有 API 调用严格限制在 `worker/src/` 目录（Durable Object 存储与 WebSocket Hibernation）。客户端与服务端之间仅使用标准 HTTPS JSON 与标准 RFC 6455 WebSocket JSON 帧通信：若未来需要脱离 Cloudflare 自托管中继总台，只需在 Go 代码库中以标准 `net/http` + SQLite 实现相同的 4 个 HTTP 端点与 1 个 `/ws` 端点，所有宿主机 `deployhub sub` 与 CI `deployhub pub` 无需修改任何代码即可切换 `DEPLOYHUB_URL`。
+`deployhub` 的 Cloudflare 专有 API 调用严格限制在 `worker/src/` 目录（Durable Object 存储与 WebSocket Hibernation）。客户端与服务端之间仅使用标准 HTTPS JSON 与标准 RFC 6455 WebSocket JSON 帧通信：若未来需要脱离 Cloudflare 自托管中继总台，只需在 Go 代码库中以标准 `net/http` + SQLite 实现相同的 5 个 HTTP 端点与 1 个 `/ws` 端点，所有宿主机 `deployhub sub` 与 CI `deployhub pub` 无需修改任何代码即可切换 `DEPLOYHUB_URL`。
 
 ## 服务端部署
 
@@ -83,6 +83,7 @@ cd worker && npm ci
 npx wrangler deploy -c wrangler.local.jsonc
 npx wrangler secret put PUBLISH_TOKENS_JSON -c wrangler.local.jsonc
 npx wrangler secret put HOST_TOKENS_JSON -c wrangler.local.jsonc
+npx wrangler secret put GITHUB_WEBHOOK_SECRET -c wrangler.local.jsonc   # 可选，启用 Webhook 触发
 ```
 
 更新 Worker 或 Secret 会断开现有 WebSocket，宿主机自动重连；执行中的部署不受影响，回执在重连后续传。
@@ -92,6 +93,7 @@ npx wrangler secret put HOST_TOKENS_JSON -c wrangler.local.jsonc
 1. **新增订阅项目**：在目标宿主机编写并测试幂等部署脚本（如 `/usr/local/sbin/deploy-<app>`），将其加入宿主机 `/etc/deployhub/config.yaml` 的 `subscriptions` 列表并重启 `deployhub-sub.service`。
 2. **安装或升级订阅守护端**：在宿主机以 root 执行 Release 中的 `install-sub.sh`（`--version` 可固定版本，`--binary` 可使用本地构建）；升级前先以新版本校验现有配置，`systemctl stop` 会等待执行中的部署完成。
 3. **接入 CI 发布**：在对应代码仓库的流水线构建推送步骤之后追加一行 `deployhub gh-pub`（GitHub Actions 声明 `id-token: write`）或 `deployhub cnb-pub`。
+   不希望代码仓库包含任何部署配置时，改用 Webhook：在 `GITHUB_WEBHOOK_WORKFLOWS_JSON` 登记仓库与工作流文件并重新部署 Worker，再于仓库 Settings → Webhooks 添加 `https://<domain>/api/v1/webhooks/github`（`application/json`、相同 Secret、仅勾选 Workflow runs）。工作流只需构建并上传构建物，不同步等待部署结果，结果通过 `deployhub status` 或收尾钩子获取。
 4. **验证闭环**：推送主干提交，确认 CI 日志实时打印出目标宿主机的部署与健康检查输出，且 `deployhub status` 显示该主题各订阅主机基线已对齐新版本号。
 
 ## 常见问题
