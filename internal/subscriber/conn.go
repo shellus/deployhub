@@ -171,11 +171,16 @@ func (s *Subscriber) dial(ctx context.Context, proxy string) (*websocket.Conn, e
 		}
 		transport.Proxy = http.ProxyURL(u)
 	}
+	ua := "deployhub"
+	if s.opts.AppVersion != "" {
+		ua = "deployhub/" + s.opts.AppVersion
+	}
 	conn, res, err := websocket.Dial(ctx, s.cfg.ServerURL, &websocket.DialOptions{
 		HTTPClient: &http.Client{Transport: transport},
 		HTTPHeader: http.Header{
 			"X-Deployhub-Host": {s.cfg.HostID},
 			"Authorization":    {"Bearer " + s.cfg.HostToken},
+			"User-Agent":       {ua},
 		},
 	})
 	if err != nil && res != nil && res.StatusCode == http.StatusUnauthorized {

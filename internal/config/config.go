@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -117,7 +118,7 @@ func (c *Config) validate() error {
 	if c.HostToken == "" || strings.ContainsAny(c.HostToken, " \t\r\n") {
 		add("host_token 不能为空或含空白字符")
 	}
-	if !filepath.IsAbs(c.StateFile) {
+	if !isAbsPath(c.StateFile) {
 		add("state_file 必须是绝对路径")
 	}
 	if c.WSFallbackProxyURL != "" {
@@ -145,7 +146,7 @@ func (c *Config) validate() error {
 			add("%s 主题 %s 重复", at, s.Topic())
 		}
 		seen[s.Topic()] = true
-		if s.WorkingDir != "" && !filepath.IsAbs(s.WorkingDir) {
+		if s.WorkingDir != "" && !isAbsPath(s.WorkingDir) {
 			add("%s.working_dir 必须是绝对路径", at)
 		}
 		if s.TimeoutSeconds < 1 || s.TimeoutSeconds > 7200 {
@@ -164,4 +165,8 @@ func (c *Config) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func isAbsPath(p string) bool {
+	return path.IsAbs(p) || filepath.IsAbs(p)
 }
