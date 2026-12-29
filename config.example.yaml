@@ -1,0 +1,31 @@
+# deployhub 宿主机订阅守护端配置示例（复制为 /etc/deployhub/config.yaml，权限 0600）
+
+server_url: "wss://cd.example.com/ws"
+host_id: "prod-node-1"
+host_token: "dh_host_replace_with_32_byte_random_secret"
+
+# 本机已部署基线持久化路径（用于断线重连后比对保留版本，自动跳过已部署版本并补追遗漏版本）
+state_file: "/var/lib/deployhub/state.json"
+
+# 可选：若宿主机直连 server_url 连续失败，可启用本地代理回退（默认直连，留空则不回退）
+ws_fallback_proxy_url: ""
+
+# 本机允许订阅的主题与锁定的本地执行命令白名单
+subscriptions:
+  - branch: "main"
+    app: "demo-api"
+    working_dir: "/srv/compose/demo-api"
+    timeout_seconds: 300
+    # 按顺序执行；任一步返回非 0 立即中止并标记本次回执为 failed
+    exec:
+      - "/usr/local/sbin/deploy-demo-api"
+    # 无论 exec 成功或失败均会执行一次，可读取 DEPLOYHUB_EXEC_STATUS / DEPLOYHUB_EXEC_EXIT_CODE 等环境变量
+    finally: ""
+
+  - branch: "staging"
+    app: "billing-worker"
+    working_dir: "/srv/apps/billing-worker"
+    timeout_seconds: 300
+    exec:
+      - "/usr/local/sbin/deploy-billing-worker"
+    finally: "/usr/local/sbin/notify-ops-channel"

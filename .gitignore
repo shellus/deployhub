@@ -1,0 +1,17 @@
+# 本机配置、状态与私有说明（禁止入库）
+.env
+.dev.vars
+config.yaml
+state.json
+README.local.md
+
+# 构建产物与依赖
+/bin/
+/dist/
+/deployhub
+/deployhub.exe
+node_modules/
+.wrangler/
+coverage/
+*.log
+*.tmp
