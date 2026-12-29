@@ -10,13 +10,18 @@ state_file: "/var/lib/deployhub/state.json"
 # 可选：若宿主机直连 server_url 连续失败，可启用本地代理回退（默认直连，留空则不回退）
 ws_fallback_proxy_url: ""
 
+# 可选：不同主题可同时执行的部署数上限（同一主题始终串行，默认 2）
+max_parallel: 2
+
 # 本机允许订阅的主题与锁定的本地执行命令白名单
 subscriptions:
   - branch: "main"
     app: "demo-api"
     working_dir: "/srv/compose/demo-api"
     timeout_seconds: 300
-    # 按顺序执行；任一步返回非 0 立即中止并标记本次回执为 failed
+    # 本机从未部署过该主题时：skip 只登记当前保留版本（默认），deploy 立即部署
+    initial_sync: skip
+    # 由 /bin/sh -c 按顺序执行；终端输出会出现在 CI 日志中，脚本不得打印密钥；任一步返回非 0 立即中止并标记本次回执为 failed
     exec:
       - "/usr/local/sbin/deploy-demo-api"
     # 无论 exec 成功或失败均会执行一次，可读取 DEPLOYHUB_EXEC_STATUS / DEPLOYHUB_EXEC_EXIT_CODE 等环境变量

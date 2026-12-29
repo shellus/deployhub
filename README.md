@@ -11,6 +11,8 @@ deployhub/
 ├── worker/                 # Cloudflare Worker + SQLite Durable Object 中继服务端
 ├── cmd/deployhub/          # Go 单二进制入口（同时包含 pub / gh-pub / cnb-pub / sub / status）
 ├── internal/               # 协议模型、WebSocket 自动重连客户端、本地状态幂等与子进程执行器
+├── deploy/                 # 宿主机 systemd 单元与安装脚本
+├── scripts/                # 发布构建与真实 Worker 端到端测试
 ├── config.example.yaml     # 宿主机订阅守护端（deployhub sub）只读白名单配置示例
 └── docs/                   # 功能流程、技术规范、协议契约、架构决策记录与实施计划
 ```
@@ -18,6 +20,13 @@ deployhub/
 ## 运行
 
 ### 1. 宿主机订阅守护端（`sub`）
+
+从 GitHub Release 安装（自动校验 SHA-256 并注册 systemd 服务）：
+
+```bash
+curl -fsSLO https://github.com/shellus/deployhub/releases/latest/download/install-sub.sh
+sudo sh install-sub.sh
+```
 
 部署主机以系统服务方式运行 `deployhub sub`，主动向中继服务端保持出站 WebSocket 长连接，仅执行本机白名单配置文件中预定义的部署命令：
 
@@ -43,8 +52,17 @@ deployhub pub --branch main --app demo-api --version 7e03646 --message "fix: hea
 ### 3. 版本与在线状态查询（`status`）
 
 ```bash
-deployhub status
+deployhub status          # 加 --json 输出结构化结果
 ```
+
+### 4. 退出码
+
+| 退出码 | 含义 |
+|--------|------|
+| `0` | 全部目标主机部署成功（或版本已部署） |
+| `1` | 任一主机部署失败，或请求、等待出错 |
+| `2` | 发布时没有在线订阅主机 |
+| `64` | 参数或环境变量错误 |
 
 ## 配置
 
@@ -56,6 +74,17 @@ deployhub status
 | `host_id` / `host_token` | `sub`（`config.yaml`） | 宿主机唯一标识与专属接入令牌 |
 | `state_file` | `sub`（`config.yaml`） | 本机已部署版本记录路径（默认 `/var/lib/deployhub/state.json`） |
 | `subscriptions` | `sub`（`config.yaml`） | `<branch>/<app>` 订阅规则、本地锁定 `exec` 命令链与 `finally` 通知钩子 |
+
+## 开发
+
+```bash
+cd worker && npm ci && npm test && npm run typecheck && cd ..
+go vet ./... && go test -race -count=1 ./...
+scripts/e2e-worker.sh            # 以真实 Worker 运行同一套端到端测试
+scripts/build-release.sh dev     # 交叉编译全部平台静态二进制
+```
+
+推送 `v*` 标签后由 CI 发布多平台二进制到 GitHub Release。服务端部署见[架构规范](docs/dev-spec/architecture.md#服务端部署)。
 
 ## 维护
 

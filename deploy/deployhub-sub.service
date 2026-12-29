@@ -1,0 +1,23 @@
+[Unit]
+Description=deployhub subscriber
+Documentation=https://github.com/shellus/deployhub
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStartPre=/usr/local/bin/deployhub sub --check --config /etc/deployhub/config.yaml
+ExecStart=/usr/local/bin/deployhub sub --config /etc/deployhub/config.yaml
+Restart=always
+RestartSec=5
+StateDirectory=deployhub
+UMask=0022
+# 停止时只通知主进程，等待执行中的部署完成并送达回执后再退出
+KillMode=mixed
+TimeoutStopSec=600
+# 部署脚本需要操作 Docker、systemd 与业务目录，因此以 root 运行且不启用文件系统沙箱；
+# 执行范围由仅 root 可写的 config.yaml 白名单约束。
+
+[Install]
+WantedBy=multi-user.target
