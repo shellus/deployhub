@@ -50,7 +50,7 @@ func Chain(ctx context.Context, dir string, commands, env []string, timeout time
 		case ctx.Err() != nil:
 			res.ExitCode, res.Error = ExitAborted, "守护端退出，执行被中止"
 		case errors.As(err, &exit) && exit.ExitCode() > 0:
-			res.ExitCode = exit.ExitCode()
+			res.ExitCode, res.Error = exit.ExitCode(), fmt.Sprintf("第 %d 步执行失败", i+1)
 		}
 		return res
 	}
