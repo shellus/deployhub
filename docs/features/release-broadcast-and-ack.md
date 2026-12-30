@@ -14,7 +14,7 @@
 
 ```mermaid
 sequenceDiagram
-    participant CI as CI 流水线 (deployhub gh-pub)
+    participant CI as CI 流水线 (deployhub.py gh-pub)
     participant Hub as 中继总台 (Worker + DO)
     participant Host as 订阅主机 (deployhub sub)
 
@@ -37,14 +37,14 @@ sequenceDiagram
 
 判定规则：
 
-- 当目标主题下至少有一台在线订阅主机且全部在线订阅主机的执行链返回 `exit_code == 0` 时，发布单状态记为 `succeeded`，`deployhub pub` 以退出码 `0` 结束。
-- 任一订阅主机执行链返回非零退出码或执行超时，发布单状态记为 `failed`，`deployhub pub` 输出失败主机名称及末尾错误日志并以退出码 `1` 结束。
+- 当目标主题下至少有一台在线订阅主机且全部在线订阅主机的执行链返回 `exit_code == 0` 时，发布单状态记为 `succeeded`，`deployhub.py pub` 以退出码 `0` 结束。
+- 任一订阅主机执行链返回非零退出码或执行超时，发布单状态记为 `failed`，`deployhub.py pub` 输出失败主机名称及末尾错误日志并以退出码 `1` 结束。
 - 主机因版本已部署或排队期间被更新的版本取代而回报 `skipped` 时，不视为失败。
 - 若触发时目标主题无任何在线订阅主机：默认判定为失败（退出码 `2`）以防无人接收时误报上线成功；仅在显式指定 `--allow-no-subscribers` 或 `--no-wait` 时仅更新保留版本并返回 `0`。
 
 ### 2. 从本地仓库发布
 
-`deployhub ship` 在代码仓库目录中执行：
+`deployhub.py ship` 在代码仓库目录中执行：
 
 1. 确认中继总台可达且令牌有效，否则不推送；
 2. 推送当前提交，远端有本地没有的提交时停止；
@@ -53,7 +53,7 @@ sequenceDiagram
 
 ### 3. GitHub Webhook 触发
 
-代码仓库不含部署配置时，由 GitHub 在指定工作流成功后通知中继总台，总台校验签名与来源后创建发布单，后续广播与执行流程相同。工作流不等待部署结果，结果通过 `deployhub status` 查询，或由宿主机收尾钩子主动通知。
+代码仓库不含部署配置时，由 GitHub 在指定工作流成功后通知中继总台，总台校验签名与来源后创建发布单，后续广播与执行流程相同。工作流不等待部署结果，结果通过 `deployhub.py status` 查询，或由宿主机收尾钩子主动通知。
 
 ### 4. 订阅主机启动与断线重连追平
 
@@ -68,9 +68,9 @@ sequenceDiagram
 
 无记录指该主题从未执行过：若首次执行即失败，后续按“存在遗漏更新”处理，不会把失败版本登记为基线。`initial_sync` 在 `config.yaml` 的每条订阅中单独设置。
 
-### 5. 全局状态盘点（`deployhub status`）
+### 5. 全局状态盘点（`deployhub.py status`）
 
-运维人员或自动化 Agent 执行 `deployhub status` 时，服务端汇总返回：
+运维人员或自动化 Agent 执行 `deployhub.py status` 时，服务端汇总返回：
 
 - 当前在线与离线的订阅主机清单、最后心跳时间与各自订阅的主题；
 - 每个主题当前的保留版本号、发布时间、发布者，以及各订阅主机最后一次上报的已部署基线版本号与部署状态（一眼识别是否存在版本漂移主机）。

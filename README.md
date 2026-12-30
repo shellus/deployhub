@@ -35,12 +35,13 @@
 
 ## 组成
 
-系统由无状态边缘入口 + 单例有状态协调器（Cloudflare Worker & Durable Object）与零依赖单二进制客户端（`deployhub`）组成；中继层仅流转结构化发布信号与执行回执，不存储也不转发任何构建产物或仓库拉取凭据。
+系统由无状态边缘入口 + 单例有状态协调器（Cloudflare Worker & Durable Object）、单文件 Python 发布端（`deployhub.py`）与 Go 单二进制订阅守护端（`deployhub sub`）组成；中继层仅流转结构化发布信号与执行回执，不存储也不转发任何构建产物或仓库拉取凭据。
 
 ```text
 deployhub/
 ├── worker/                 # Cloudflare Worker + SQLite Durable Object 中继服务端
-├── cmd/deployhub/          # Go 单二进制入口（同时包含 ship / pub / gh-pub / cnb-pub / sub / status）
+├── skills/deployhub/       # 单文件 Python 发布端（ship / pub / gh-pub / cnb-pub / status）与 Agent 技能说明
+├── cmd/deployhub/          # Go 单二进制订阅守护端入口（sub）
 ├── internal/               # 协议模型、WebSocket 自动重连客户端、本地状态幂等与子进程执行器
 ├── deploy/                 # 宿主机 systemd 单元与安装脚本
 ├── scripts/                # 发布构建与真实 Worker 端到端测试
@@ -67,11 +68,17 @@ deployhub sub --config /etc/deployhub/config.yaml
 
 ### 2. 从本地仓库发布（`ship`）
 
-在代码仓库目录中执行，依次推送当前分支、等待该提交的 GitHub Actions 全部通过、发布版本，并显示部署日志和结果：
+发布端是单个 Python 文件，需要 Python 3.8+ 与 git，适用于 Windows、macOS 和 Linux：
 
 ```bash
-deployhub ship                 # 应用名默认为小写仓库名，可用 --app 指定
-deployhub ship --no-ci         # 没有 CI，或代码不在 GitHub 上
+curl -fsSLO https://github.com/shellus/deployhub/releases/latest/download/deployhub.py
+```
+
+使用 AI Agent 时，也可把 `skills/deployhub` 目录安装为技能。在代码仓库目录中执行以下命令，依次推送当前分支、等待该提交的 GitHub Actions 全部通过、发布版本，并显示部署日志和结果：
+
+```bash
+python3 deployhub.py ship                 # 应用名默认为小写仓库名，可用 --app 指定
+python3 deployhub.py ship --no-ci         # 没有 CI，或代码不在 GitHub 上
 ```
 
 查询 CI 使用的 GitHub 令牌依次取自 `GH_TOKEN`、`GITHUB_TOKEN`、`gh` 登录态和 git 凭据；公开仓库可以没有令牌。只推送当前提交，不推送标签；远端有本地没有的提交时停止。
@@ -82,13 +89,13 @@ CI 流水线按自身生态完成镜像推送或构建物归档后，向中继�
 
 ```bash
 # GitHub Actions（支持原生 OIDC 免静态密钥鉴权，自动采集分支、应用名、提交号与作者）
-deployhub gh-pub
+python3 deployhub.py gh-pub
 
 # CNB 流水线（自动采集 CNB 环境变量）
-deployhub cnb-pub
+python3 deployhub.py cnb-pub
 
 # 显式参数发布（加 --no-wait 可退化为异步广播）
-deployhub pub --branch main --app demo-api --version 7e03646 --message "fix: health check"
+python3 deployhub.py pub --branch main --app demo-api --version 7e03646 --message "fix: health check"
 ```
 
 ### 4. GitHub Webhook 触发
@@ -98,7 +105,7 @@ deployhub pub --branch main --app demo-api --version 7e03646 --message "fix: hea
 ### 5. 版本与在线状态查询（`status`）
 
 ```bash
-deployhub status          # 加 --json 输出结构化结果
+python3 deployhub.py status          # 加 --json 输出结构化结果
 ```
 
 ### 6. 退出码
@@ -126,11 +133,12 @@ deployhub status          # 加 --json 输出结构化结果
 ```bash
 cd worker && npm ci && npm test && npm run typecheck && cd ..
 go vet ./... && go test -race -count=1 ./...
+python3 -m unittest discover -s tests
 scripts/e2e-worker.sh            # 以真实 Worker 运行同一套端到端测试
 scripts/build-release.sh dev     # 交叉编译全部平台静态二进制
 ```
 
-推送 `v*` 标签后由 CI 发布多平台二进制到 GitHub Release。服务端部署见[架构规范](docs/dev-spec/architecture.md#服务端部署)。
+推送 `v*` 标签后由 CI 发布守护端二进制与 `deployhub.py` 到 GitHub Release；标签须与 `deployhub.py` 中的 `VERSION` 一致。服务端部署见[架构规范](docs/dev-spec/architecture.md#服务端部署)。
 
 ## 维护
 

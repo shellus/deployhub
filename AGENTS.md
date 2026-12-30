@@ -7,5 +7,5 @@
 - **双向回执避免单向盲发**：`pub` / `gh-pub` / `cnb-pub` 默认须等待目标主题下所有预期或在线订阅主机完成 `exec` 链并实时流式输出宿主机日志；任一订阅主机返回非零退出码时，发布命令必须以非零状态码退出，确保 CI 流水线与自动化编码 Agent 准确感知部署失败，仅显式传入 `--no-wait` 时允许异步返回。GitHub Webhook 触发不经过发布命令，部署结果由 `status` 与收尾钩子提供。
 - **保留态与本地状态幂等**：服务端为每个 `<branch>/<app>` 保留最新一条期望版本记录；订阅端必须在本地 `state.json` 原子记录各主题最近一次成功部署的 `version`，在重连同步保留态或收到重复消息时自动跳过已成功部署的相同版本，无需人工开关“跳过保留消息”参数。
 - **平台运行时边界**：服务端采用 Cloudflare Worker + SQLite Durable Object 并启用 WebSocket Hibernation API 与底层 `ping`/`pong` 自动应答以保持零空闲计费；发布任务采用异步创建任务单（`POST /api/v1/publications`）加偏移量增量拉取日志（`GET /api/v1/publications/{id}`）的两段式交互，规避边缘网关单次 HTTP 请求约 100 秒的墙钟超时限制。
-- **单二进制零运行时依赖**：宿主机与 CI 客户端统一编译为纯静态 Go 单二进制（`CGO_ENABLED=0`），不依赖 Python、Node.js 或 `.NET` 运行时。
+- **零第三方运行时依赖**：宿主机订阅守护端编译为纯静态 Go 单二进制（`CGO_ENABLED=0`）；发布端为单文件 Python（`skills/deployhub/deployhub.py`），只用标准库并兼容 Python 3.8+，同时作为技能分发给 Agent。发布逻辑只在该文件实现，不在 Go 中重复。
 - **提交规范**：提交前必须执行 `git status`、`git diff`、自动化单元测试及公开仓库敏感词扫描；提交消息使用 `feat:`、`fix:`、`docs:` 等前缀写明具体行为变化，严禁添加任何 AI 署名。

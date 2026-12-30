@@ -17,3 +17,4 @@ coverage/
 *.tmp
 wrangler.local.jsonc
 .secrets*.json
+__pycache__/

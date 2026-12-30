@@ -1,6 +1,6 @@
 //go:build unix
 
-// Package e2e 以真实 deployhub 二进制验证发布、执行、回执与追平全链路。
+// Package e2e 以真实守护端二进制与 Python 发布端验证发布、执行、回执与追平全链路。
 // 默认连接内存版中继；设置 DEPLOYHUB_E2E_URL 时改为连接真实 Worker（见 scripts/e2e-worker.sh）。
 package e2e
 
@@ -24,6 +24,7 @@ const publishToken = "e2e-publish-token"
 
 var (
 	bin        string
+	client     string
 	hubURL     string
 	hostTokens = map[string]string{"e2e-node-1": "e2e-host-token-1", "e2e-node-2": "e2e-host-token-2"}
 )
@@ -34,6 +35,9 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	bin = filepath.Join(dir, "deployhub")
+	if client, err = filepath.Abs("../../skills/deployhub/deployhub.py"); err != nil {
+		panic(err)
+	}
 	// 竞态检测版进程默认退出前休眠 1 秒，会让频繁启动的 CLI 极慢
 	_ = os.Setenv("GORACE", "atexit_sleep_ms=0")
 	if out, err := exec.Command("go", append(append([]string{"build"}, buildFlags...), "-o", bin, "../../cmd/deployhub")...).CombinedOutput(); err != nil {
@@ -170,7 +174,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 func deployhub(args ...string) (string, int) { return deployhubIn("", args...) }
 
 func deployhubIn(dir string, args ...string) (string, int) {
-	cmd := exec.Command(bin, args...)
+	cmd := exec.Command("python3", append([]string{client}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "DEPLOYHUB_URL="+hubURL, "DEPLOYHUB_TOKEN="+publishToken)
 	out, _ := cmd.CombinedOutput()
@@ -400,7 +404,7 @@ func TestLargeOutputIsBounded(t *testing.T) {
 }
 
 func TestBadToken(t *testing.T) {
-	cmd := exec.Command(bin, "status")
+	cmd := exec.Command("python3", client, "status")
 	cmd.Env = append(os.Environ(), "DEPLOYHUB_URL="+hubURL, "DEPLOYHUB_TOKEN=wrong")
 	out, _ := cmd.CombinedOutput()
 	expect(t, string(out), cmd.ProcessState.ExitCode(), 1, "401")

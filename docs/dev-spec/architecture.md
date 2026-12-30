@@ -7,7 +7,7 @@
 1. **官方自托管 CI Runner 资源与权限过重**：单实例常驻占用百兆级内存，个人代码托管账号下无法跨多仓库共享同一 Runner，且默认允许云端流水线配置在宿主机执行任意 shell 命令。
 2. **传统单向消息队列缺乏回执闭环**：基于单向 MQTT 广播的更新系统在发出通知后立即返回成功，CI 与编码 Agent 无法获知宿主机实际部署是否报错回滚，且缺少本机版本基线对比导致重启时面临“重复部署旧版”或“漏掉停机更新”的两难。
 
-`deployhub` 采用 **“云端单点状态协调（Cloudflare Worker + SQLite Durable Object）+ 宿主机零依赖白名单守护进程（Go 单二进制）”** 解决上述问题，并与具体制品存储和业务系统完全解耦。
+`deployhub` 采用 **“云端单点状态协调（Cloudflare Worker + SQLite Durable Object）+ 宿主机零依赖白名单守护进程（Go 单二进制）+ 单文件 Python 发布端”** 解决上述问题，并与具体制品存储和业务系统完全解耦。
 
 ## 规则
 
@@ -72,7 +72,7 @@ stateDiagram-v2
 
 ## 低成本迁移出口
 
-`deployhub` 的 Cloudflare 专有 API 调用严格限制在 `worker/src/` 目录（Durable Object 存储与 WebSocket Hibernation）。客户端与服务端之间仅使用标准 HTTPS JSON 与标准 RFC 6455 WebSocket JSON 帧通信：若未来需要脱离 Cloudflare 自托管中继总台，只需在 Go 代码库中以标准 `net/http` + SQLite 实现相同的 5 个 HTTP 端点与 1 个 `/ws` 端点，所有宿主机 `deployhub sub` 与 CI `deployhub pub` 无需修改任何代码即可切换 `DEPLOYHUB_URL`。
+`deployhub` 的 Cloudflare 专有 API 调用严格限制在 `worker/src/` 目录（Durable Object 存储与 WebSocket Hibernation）。客户端与服务端之间仅使用标准 HTTPS JSON 与标准 RFC 6455 WebSocket JSON 帧通信：若未来需要脱离 Cloudflare 自托管中继总台，只需在 Go 代码库中以标准 `net/http` + SQLite 实现相同的 5 个 HTTP 端点与 1 个 `/ws` 端点，所有宿主机 `deployhub sub` 与 CI `deployhub.py pub` 无需修改任何代码即可切换 `DEPLOYHUB_URL`。
 
 ## 服务端部署
 
@@ -92,16 +92,16 @@ npx wrangler secret put GITHUB_WEBHOOK_SECRET -c wrangler.local.jsonc   # 可选
 
 1. **新增订阅项目**：在目标宿主机编写并测试幂等部署脚本（如 `/usr/local/sbin/deploy-<app>`），将其加入宿主机 `/etc/deployhub/config.yaml` 的 `subscriptions` 列表并重启 `deployhub-sub.service`。
 2. **安装或升级订阅守护端**：在宿主机以 root 执行 Release 中的 `install-sub.sh`（`--version` 可固定版本，`--binary` 可使用本地构建）；升级前先以新版本校验现有配置，`systemctl stop` 会等待执行中的部署完成。
-3. **从本地发布**：为该项目签发限定 `allowed_apps` 的发布令牌，开发环境设置 `DEPLOYHUB_URL` 与 `DEPLOYHUB_TOKEN` 后，在仓库目录执行 `deployhub ship`。代码仓库与代码平台均无需配置。
-4. **接入 CI 发布**：在对应代码仓库的流水线构建推送步骤之后追加一行 `deployhub gh-pub`（GitHub Actions 声明 `id-token: write`）或 `deployhub cnb-pub`。
-   不希望代码仓库包含任何部署配置时，改用 Webhook：在 `GITHUB_WEBHOOK_WORKFLOWS_JSON` 登记仓库与工作流文件并重新部署 Worker，再于仓库 Settings → Webhooks 添加 `https://<domain>/api/v1/webhooks/github`（`application/json`、相同 Secret、仅勾选 Workflow runs）。工作流只需构建并上传构建物，不同步等待部署结果，结果通过 `deployhub status` 或收尾钩子获取。
-5. **验证闭环**：推送主干提交，确认 CI 日志实时打印出目标宿主机的部署与健康检查输出，且 `deployhub status` 显示该主题各订阅主机基线已对齐新版本号。
+3. **从本地发布**：为该项目签发限定 `allowed_apps` 的发布令牌，开发环境设置 `DEPLOYHUB_URL` 与 `DEPLOYHUB_TOKEN` 后，在仓库目录执行 `deployhub.py ship`。代码仓库与代码平台均无需配置。
+4. **接入 CI 发布**：在对应代码仓库的流水线构建推送步骤之后追加一行 `deployhub.py gh-pub`（GitHub Actions 声明 `id-token: write`）或 `deployhub.py cnb-pub`。
+   不希望代码仓库包含任何部署配置时，改用 Webhook：在 `GITHUB_WEBHOOK_WORKFLOWS_JSON` 登记仓库与工作流文件并重新部署 Worker，再于仓库 Settings → Webhooks 添加 `https://<domain>/api/v1/webhooks/github`（`application/json`、相同 Secret、仅勾选 Workflow runs）。工作流只需构建并上传构建物，不同步等待部署结果，结果通过 `deployhub.py status` 或收尾钩子获取。
+5. **验证闭环**：推送主干提交，确认 CI 日志实时打印出目标宿主机的部署与健康检查输出，且 `deployhub.py status` 显示该主题各订阅主机基线已对齐新版本号。
 
 ## 常见问题
 
 | 现象 | 处理 |
 |------|------|
-| `deployhub pub` 返回退出码 `2`（`no_subscribers`） | 执行 `deployhub status` 核对目标主机是否在线、宿主机 `config.yaml` 中的 `branch` 与 `app` 拼写是否与发布参数完全一致 |
+| `deployhub.py pub` 返回退出码 `2`（`no_subscribers`） | 执行 `deployhub.py status` 核对目标主机是否在线、宿主机 `config.yaml` 中的 `branch` 与 `app` 拼写是否与发布参数完全一致 |
 | 日志中出现“连接被使用相同 host_id 的另一实例取代” | 两台主机误用同一 `host_id` 与令牌，为其中一台签发独立凭据 |
 | 宿主机重连后未自动部署当前保留版本 | 检查宿主机 `state.json` 是否已记录相同 `last_version`，或首次初始化时 `initial_sync` 是否处于默认的 `skip` 安全模式 |
 | GitHub OIDC 发布返回 `401 unauthorized` | 确认 Workflow 已声明 `permissions: { id-token: write }`，且仓库所属组织/用户名在 Worker 的 `ALLOWED_GITHUB_OWNERS` 白名单内 |
