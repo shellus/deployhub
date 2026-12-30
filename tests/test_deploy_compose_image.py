@@ -17,7 +17,7 @@ case "$1" in
   compose) case "$2" in up) ! grep -q "$(cat broken 2>/dev/null || echo none)" docker-compose.yml ;; esac ;;
 esac
 """.replace("{image}", IMAGE).replace("{old}", OLD).replace("{new}", NEW)
-COMPOSE = "services:\n  web:\n    image: %s:{0}\n  worker:\n    image: %s:{0}\n  db:\n    image: postgres:16\n" % (IMAGE, IMAGE)
+COMPOSE = "services:\n  web:\n    image: %s:{0}\n  worker:\n    image: %s:{0}\n  helper:\n    image: %s-helper:{0}\n  db:\n    image: postgres:16\n" % (IMAGE, IMAGE, IMAGE)
 
 
 @unittest.skipIf(os.name == "nt", "部署脚本只在 Linux 主机运行")
@@ -38,7 +38,7 @@ class DeployComposeImageTest(unittest.TestCase):
 
     def deploy(self, *args, version=NEW):
         env = dict(os.environ, PATH="%s:%s" % (self.dir / "bin", os.environ["PATH"]), DEPLOYHUB_VERSION=version, RETRY_DELAY="0")
-        r = subprocess.run(["sh", str(SCRIPT), "--image", IMAGE] + list(args), cwd=str(self.dir), env=env,
+        r = subprocess.run(["sh", str(SCRIPT), "--image", IMAGE, "--image", IMAGE + "-helper"] + list(args), cwd=str(self.dir), env=env,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return r.returncode, r.stdout.decode()
 
@@ -50,7 +50,7 @@ class DeployComposeImageTest(unittest.TestCase):
         return path.read_text(encoding="utf-8") if path.exists() else ""
 
     def test_switches_every_service_and_keeps_previous_image(self):
-        code, out = self.deploy("--backup", "echo saved >backup")
+        code, out = self.deploy("--before", "echo saved >backup")
         self.assertEqual(code, 0, out)
         self.assertEqual(self.used(), COMPOSE.format(NEW))
         self.assertTrue((self.dir / "backup").exists())
@@ -63,7 +63,7 @@ class DeployComposeImageTest(unittest.TestCase):
         self.assertIn("已回滚", out)
 
     def test_leaves_service_untouched_when_not_ready(self):
-        cases = {"镜像不存在": ("no-image", "", ()), "提交号不符": ("revision", OLD, ()), "备份失败": ("x", "", ("--backup", "false"))}
+        cases = {"镜像不存在": ("no-image", "", ()), "提交号不符": ("revision", OLD, ()), "切换前命令失败": ("x", "", ("--before", "false"))}
         for name, (path, text, args) in cases.items():
             with self.subTest(name):
                 self.setUp()
