@@ -138,7 +138,7 @@ scripts/e2e-worker.sh            # 以真实 Worker 运行同一套端到端测�
 scripts/build-release.sh dev     # 交叉编译全部平台静态二进制
 ```
 
-推送 `v*` 标签后由 CI 发布守护端二进制、`deployhub.py` 与主机部署脚本 `deploy-compose-image` 到 GitHub Release；标签须与 `deployhub.py` 中的 `VERSION` 一致。服务端部署见[架构规范](docs/dev-spec/architecture.md#服务端部署)。
+推送 `v*` 标签后由 CI 发布守护端二进制、`deployhub.py` 与主机部署脚本 `deploy-compose-image`、`deploy-systemd-image` 到 GitHub Release；标签须与 `deployhub.py` 中的 `VERSION` 一致。服务端部署见[架构规范](docs/dev-spec/architecture.md#服务端部署)。
 
 ## 维护
 

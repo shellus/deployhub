@@ -14,5 +14,5 @@ for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$version" \
     -o "dist/deployhub-$os-$arch$ext" ./cmd/deployhub
 done
-cp deploy/install-sub.sh deploy/deploy-compose-image deploy/deployhub-sub.service config.example.yaml skills/deployhub/deployhub.py dist/
+cp deploy/install-sub.sh deploy/deploy-compose-image deploy/deploy-systemd-image deploy/deployhub-sub.service config.example.yaml skills/deployhub/deployhub.py dist/
 (cd dist && sha256sum -- * >SHA256SUMS)

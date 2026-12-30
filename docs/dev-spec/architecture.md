@@ -91,7 +91,9 @@ npx wrangler secret put GITHUB_WEBHOOK_SECRET -c wrangler.local.jsonc   # 可选
 ## 维护流程
 
 1. **新增订阅项目**：在目标宿主机编写并测试幂等部署脚本（如 `/usr/local/sbin/deploy-<app>`），将其加入宿主机 `/etc/deployhub/config.yaml` 的 `subscriptions` 列表并重启 `deployhub-sub.service`。
-   以提交号为镜像标签的 Docker Compose 服务可直接使用 [`deploy/deploy-compose-image`](../../deploy/deploy-compose-image)：拉取镜像、核对提交号、备份、切换，健康检查失败时自动回滚。例如 `deploy-compose-image --image ghcr.io/example-org/demo-api --backup ./backup.sh`。
+   以提交号为镜像标签的 Docker Compose 服务可直接使用 [`deploy/deploy-compose-image`](../../deploy/deploy-compose-image)：拉取镜像、核对提交号、切换，健康检查失败时自动回滚。例如 `deploy-compose-image --image ghcr.io/example-org/demo-api --before ./backup.sh`。
+
+   由 systemd 直接运行、不适合放进容器的服务可使用 [`deploy/deploy-systemd-image`](../../deploy/deploy-systemd-image)：CI 把构建好的文件放进镜像的 `/app`，主机取出到 `releases/<提交号>` 后切换软链并重启服务，检查失败时切回上一版。主机上不构建、不安装依赖，也不运行容器。
 2. **安装或升级订阅守护端**：在宿主机以 root 执行 Release 中的 `install-sub.sh`（`--version` 可固定版本，`--binary` 可使用本地构建）；升级前先以新版本校验现有配置，`systemctl stop` 会等待执行中的部署完成。
 3. **从本地发布**：为该项目签发限定 `allowed_apps` 的发布令牌，开发环境设置 `DEPLOYHUB_URL` 与 `DEPLOYHUB_TOKEN` 后，在仓库目录执行 `deployhub.py ship`。代码仓库与代码平台均无需配置。
 4. **接入 CI 发布**：在对应代码仓库的流水线构建推送步骤之后追加一行 `deployhub.py gh-pub`（GitHub Actions 声明 `id-token: write`）或 `deployhub.py cnb-pub`。
