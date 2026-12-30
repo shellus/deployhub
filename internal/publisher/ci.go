@@ -72,11 +72,15 @@ func metadata(getenv func(string) string, keys map[string]string) map[string]any
 
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
-	line = strings.TrimSpace(line)
-	if r := []rune(line); len(r) > 500 {
-		return string(r[:500])
+	return Truncate(strings.TrimSpace(line), 500)
+}
+
+// Truncate 按字符数截断。
+func Truncate(s string, limit int) string {
+	if r := []rune(s); len(r) > limit {
+		return string(r[:limit])
 	}
-	return line
+	return s
 }
 
 // GitHubOIDC 向 Actions 运行时申请短期 OIDC 令牌，临近过期时自动续取。

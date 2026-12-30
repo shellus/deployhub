@@ -79,7 +79,11 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (principal.branch !== null && principal.branch !== input.branch) {
       throw new HttpError(403, "forbidden", "branch 与 OIDC 引用不一致");
     }
-    return json({ publication: await hub().createPublication(input, principal.actor) }, 201);
+    const publication = input.reject_stale
+      ? await hub().createPublicationUnlessStale(input, principal.actor)
+      : await hub().createPublication(input, principal.actor);
+    if (!publication) throw new HttpError(409, "stale", "该主题已发布过较新的构建，本次发布未生效");
+    return json({ publication }, 201);
   }
 
   if (url.pathname === "/api/v1/webhooks/github") {

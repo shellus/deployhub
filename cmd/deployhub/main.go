@@ -37,6 +37,7 @@ const (
 const usage = `用法: deployhub <命令> [参数]
 
 命令:
+  ship      推送当前分支，等待 CI 通过后发布，并显示部署结果
   pub       以显式参数发布版本更新
   gh-pub    在 GitHub Actions 中发布（自动采集参数，默认使用 OIDC 鉴权）
   cnb-pub   在 CNB 流水线中发布（自动采集参数）
@@ -55,6 +56,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return exitUsage
 	}
 	switch cmd := args[0]; cmd {
+	case "ship":
+		return shipCommand(args[1:], getenv, stdout, stderr)
 	case "pub":
 		return publish(cmd, protocol.PublishRequest{Metadata: map[string]any{}}, args[1:], getenv, stdout, stderr)
 	case "gh-pub":
@@ -135,23 +138,32 @@ func publish(cmd string, req protocol.PublishRequest, args []string, getenv func
 		return exitUsage
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	ctx, cancel := context.WithTimeoutCause(ctx, *timeout, fmt.Errorf("等待超过 %s，部署可能仍在进行", *timeout))
+	ctx, cancel := commandContext(*timeout)
 	defer cancel()
+	return deliver(ctx, client, req, *noWait, *allowNone, stdout, stderr)
+}
 
+// commandContext 在收到终止信号或超时后取消。
+func commandContext(timeout time.Duration) (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("等待超过 %s，部署可能仍在进行", timeout))
+	return ctx, func() { cancel(); stop() }
+}
+
+// deliver 创建发布单，跟随部署日志，并按目标主机结论返回退出码。
+func deliver(ctx context.Context, client *publisher.Client, req protocol.PublishRequest, noWait, allowNone bool, stdout, stderr io.Writer) int {
 	pub, err := client.Create(ctx, req)
 	if err != nil {
 		fmt.Fprintf(stderr, "发布失败: %v\n", err)
 		return exitFailed
 	}
 	fmt.Fprintf(stdout, "已发布 %s@%s（%s），目标主机: %s\n", pub.Topic, pub.Version, pub.ID, orNone(strings.Join(pub.TargetHosts, ", ")))
-	if *noWait {
+	if noWait {
 		return exitOK
 	}
 	if pub.Status == protocol.StatusNoSubscribers {
 		fmt.Fprintln(stderr, "没有在线主机订阅该主题；版本已保留，主机上线后会自动追平")
-		if *allowNone {
+		if allowNone {
 			return exitOK
 		}
 		return exitNoSubscribers

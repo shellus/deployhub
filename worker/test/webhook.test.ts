@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WEBHOOK_SECRET } from "./fixtures";
-import { api, FakeHost, publishOk } from "./helpers";
+import { api, FakeHost, publish, publishOk } from "./helpers";
 
 async function sign(body: string, secret = WEBHOOK_SECRET): Promise<string> {
   const enc = new TextEncoder();
@@ -85,5 +85,17 @@ describe("GitHub Webhook", () => {
     await publishOk({ version: "manual" });
     expect((await deliver(payload({ id: 3001, head_sha: "newer" }))).status).toBe(201);
     expect(await version()).toBe("newer");
+  });
+
+  it("声明 reject_stale 的发布不覆盖较新的构建，未声明时允许回退", async () => {
+    const run = (run_id: string, version: string) => publish({ version, reject_stale: true, metadata: { run_id } });
+    expect((await run("5000", "new")).status).toBe(201);
+    const stale = await run("4999", "old");
+    expect(stale.status).toBe(409);
+    expect((await stale.json<any>()).error.code).toBe("stale");
+    expect((await run("5000", "new")).status).toBe(201);
+    expect((await publish({ reject_stale: true })).status).toBe(400);
+    expect((await publish({ reject_stale: "yes", metadata: { run_id: "1" } })).status).toBe(400);
+    expect((await publish({ version: "rollback", metadata: { run_id: "4999" } })).status).toBe(201);
   });
 });

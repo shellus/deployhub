@@ -167,8 +167,11 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("等待超时: %s", what)
 }
 
-func deployhub(args ...string) (string, int) {
+func deployhub(args ...string) (string, int) { return deployhubIn("", args...) }
+
+func deployhubIn(dir string, args ...string) (string, int) {
 	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "DEPLOYHUB_URL="+hubURL, "DEPLOYHUB_TOKEN="+publishToken)
 	out, _ := cmd.CombinedOutput()
 	return string(out), cmd.ProcessState.ExitCode()
@@ -192,6 +195,46 @@ func expect(t *testing.T, out string, code, wantCode int, contains ...string) {
 			t.Fatalf("输出缺少 %q:\n%s", s, out)
 		}
 	}
+}
+
+func TestShipPushesThenDeploys(t *testing.T) {
+	app := appName()
+	n := newNode(t, "e2e-node-1", app, `echo "部署 $DEPLOYHUB_VERSION: $DEPLOYHUB_MESSAGE"`, "").start()
+	root := t.TempDir()
+	remote, work := filepath.Join(root, app+".git"), filepath.Join(root, "work")
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=octocat", "-c", "user.email=octocat@example.com"}, args...)...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git(root, "init", "-q", "--bare", "-b", "main", remote)
+	git(root, "init", "-q", "-b", "main", work)
+	git(work, "remote", "add", "origin", remote)
+	git(work, "commit", "-q", "--allow-empty", "-m", "feat: first")
+	sha := git(work, "rev-parse", "HEAD")
+
+	out, code := deployhubIn(work, "ship")
+	expect(t, out, code, 64, "--no-ci")
+	out, code = deployhubIn(work, "ship", "--no-ci", "--url", "http://127.0.0.1:1")
+	expect(t, out, code, 1, "尚未推送")
+	if git(remote, "branch") != "" {
+		t.Fatal("服务端不可达时不应推送")
+	}
+	out, code = deployhubIn(work, "ship", "--no-ci", "--timeout", "60s")
+	expect(t, out, code, 0, "[e2e-node-1] 部署 "+sha+": feat: first", "e2e-node-1: succeeded")
+	if git(remote, "rev-parse", "main") != sha {
+		t.Fatal("提交未推送")
+	}
+
+	n.script("exit 3")
+	git(work, "commit", "-q", "--allow-empty", "-m", "feat: broken")
+	out, code = deployhubIn(work, "ship", "--no-ci", "--timeout", "60s")
+	expect(t, out, code, 1, "e2e-node-1: failed（退出码 3）")
 }
 
 func TestBroadcastSucceedsAndIsIdempotent(t *testing.T) {

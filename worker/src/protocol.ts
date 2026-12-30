@@ -31,6 +31,8 @@ export interface PublishInput {
   message: string;
   author: string;
   metadata: Metadata;
+  /** 为 true 时，若主题已发布过 run_id 更大的构建则拒绝本次发布。 */
+  reject_stale: boolean;
 }
 
 /** 访问范围；null 表示不限制。 */
@@ -78,7 +80,7 @@ function parseMetadata(v: unknown): Metadata {
   return Object.fromEntries(entries) as Metadata;
 }
 
-const PUBLISH_FIELDS = new Set(["branch", "app", "version", "message", "author", "metadata"]);
+const PUBLISH_FIELDS = new Set(["branch", "app", "version", "message", "author", "metadata", "reject_stale"]);
 
 export function parsePublishInput(raw: unknown): PublishInput {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw invalid("请求体必须是 JSON 对象");
@@ -89,13 +91,18 @@ export function parsePublishInput(raw: unknown): PublishInput {
   if (!isBranch(branch)) throw invalid("branch 不合规");
   if (!isApp(app)) throw invalid("app 不合规");
   if (!isVersion(version)) throw invalid("version 不合规");
+  const metadata = parseMetadata(body.metadata);
+  const rejectStale = body.reject_stale ?? false;
+  if (typeof rejectStale !== "boolean") throw invalid("reject_stale 必须是布尔值");
+  if (rejectStale && !/^\d{1,15}$/.test(String(metadata.run_id ?? ""))) throw invalid("reject_stale 需要数字形式的 metadata.run_id");
   return {
     branch,
     app,
     version,
     message: optionalText(body, "message", 1024),
     author: optionalText(body, "author", 128),
-    metadata: parseMetadata(body.metadata),
+    metadata,
+    reject_stale: rejectStale,
   };
 }
 

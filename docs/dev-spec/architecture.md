@@ -92,9 +92,10 @@ npx wrangler secret put GITHUB_WEBHOOK_SECRET -c wrangler.local.jsonc   # 可选
 
 1. **新增订阅项目**：在目标宿主机编写并测试幂等部署脚本（如 `/usr/local/sbin/deploy-<app>`），将其加入宿主机 `/etc/deployhub/config.yaml` 的 `subscriptions` 列表并重启 `deployhub-sub.service`。
 2. **安装或升级订阅守护端**：在宿主机以 root 执行 Release 中的 `install-sub.sh`（`--version` 可固定版本，`--binary` 可使用本地构建）；升级前先以新版本校验现有配置，`systemctl stop` 会等待执行中的部署完成。
-3. **接入 CI 发布**：在对应代码仓库的流水线构建推送步骤之后追加一行 `deployhub gh-pub`（GitHub Actions 声明 `id-token: write`）或 `deployhub cnb-pub`。
+3. **从本地发布**：为该项目签发限定 `allowed_apps` 的发布令牌，开发环境设置 `DEPLOYHUB_URL` 与 `DEPLOYHUB_TOKEN` 后，在仓库目录执行 `deployhub ship`。代码仓库与代码平台均无需配置。
+4. **接入 CI 发布**：在对应代码仓库的流水线构建推送步骤之后追加一行 `deployhub gh-pub`（GitHub Actions 声明 `id-token: write`）或 `deployhub cnb-pub`。
    不希望代码仓库包含任何部署配置时，改用 Webhook：在 `GITHUB_WEBHOOK_WORKFLOWS_JSON` 登记仓库与工作流文件并重新部署 Worker，再于仓库 Settings → Webhooks 添加 `https://<domain>/api/v1/webhooks/github`（`application/json`、相同 Secret、仅勾选 Workflow runs）。工作流只需构建并上传构建物，不同步等待部署结果，结果通过 `deployhub status` 或收尾钩子获取。
-4. **验证闭环**：推送主干提交，确认 CI 日志实时打印出目标宿主机的部署与健康检查输出，且 `deployhub status` 显示该主题各订阅主机基线已对齐新版本号。
+5. **验证闭环**：推送主干提交，确认 CI 日志实时打印出目标宿主机的部署与健康检查输出，且 `deployhub status` 显示该主题各订阅主机基线已对齐新版本号。
 
 ## 常见问题
 

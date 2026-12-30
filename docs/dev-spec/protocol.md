@@ -98,6 +98,8 @@ Worker 在升级 WebSocket 前校验 Secret `HOST_TOKENS_JSON`（`{"prod-node-1"
 
 请求体约束：拒绝未知字段；`message` 不超过 1024 字符，`author` 不超过 128 字符；`metadata` 为最多 32 项的扁平对象，值仅限不超过 256 字符的字符串、数字或布尔值，且字符串不得包含 `://`。
 
+可选布尔字段 `reject_stale`（默认 `false`）为 `true` 时，`metadata.run_id` 必须为数字；若该主题的保留版本来自 `run_id` 更大的运行，返回 `409` 且不改变任何状态。`deployhub ship` 使用该字段防止并行发布时旧构建后到而覆盖新版本。
+
 ### `POST /api/v1/webhooks/github`
 
 仅当以下条件全部满足时创建发布单，返回 `201` 与 `{ "publications": [...] }`：
@@ -142,7 +144,7 @@ Worker 在升级 WebSocket 前校验 Secret `HOST_TOKENS_JSON`（`{"prod-node-1"
 
 ### 错误响应
 
-非 2xx 响应统一为 `{ "error": { "code": "forbidden", "message": "..." } }`，`code` 取值：`invalid_request`（400）、`unauthorized`（401）、`forbidden`（403）、`not_found`（404）、`method_not_allowed`（405）、`payload_too_large`（413）、`upgrade_required`（426）、`internal` / `server_misconfigured`（500）、`jwks_unavailable`（503）。
+非 2xx 响应统一为 `{ "error": { "code": "forbidden", "message": "..." } }`，`code` 取值：`invalid_request`（400）、`unauthorized`（401）、`forbidden`（403）、`not_found`（404）、`method_not_allowed`（405）、`stale`（409）、`payload_too_large`（413）、`upgrade_required`（426）、`internal` / `server_misconfigured`（500）、`jwks_unavailable`（503）。
 
 ---
 

@@ -13,10 +13,12 @@
 | 方式 | 触发者 | 代码仓库是否含发布步骤 | 发布方能否直接看到部署结果 |
 |------|--------|------------------------|----------------------------|
 | A：CI 构建步骤 | `gh-pub` / `cnb-pub` | 是 | 能，显示在 CI 日志中 |
-| B：Agent 或人 | `pub` | 否 | 能，显示在终端并返回退出码 |
+| B：Agent 或人 | `ship`（推送并等待 CI）或 `pub`（只发布） | 否 | 能，显示在终端并返回退出码 |
 | C：GitHub Webhook | GitHub，指定工作流在默认分支推送后成功时 | 否 | 不能，用 `status` 查询或由收尾钩子通知 |
 
-方式 B 不检查 CI 是否通过，也不检查版本新旧，由发布方自行确认。三种方式都只处理更新；首次部署所需的域名、反向代理、部署脚本和订阅配置须预先在主机上准备好。
+`ship` 只在 CI 通过后发布，且不会用较早的构建覆盖较新的版本；`pub` 不做这两项检查，可用于回退到指定版本。在网页上合并代码后，任意一个拉取了最新提交的环境执行 `ship` 即可上线。
+
+三种方式都只处理更新；首次部署所需的域名、反向代理、部署脚本和订阅配置须预先在主机上准备好。
 
 ## 凭据
 
@@ -38,7 +40,7 @@
 ```text
 deployhub/
 ├── worker/                 # Cloudflare Worker + SQLite Durable Object 中继服务端
-├── cmd/deployhub/          # Go 单二进制入口（同时包含 pub / gh-pub / cnb-pub / sub / status）
+├── cmd/deployhub/          # Go 单二进制入口（同时包含 ship / pub / gh-pub / cnb-pub / sub / status）
 ├── internal/               # 协议模型、WebSocket 自动重连客户端、本地状态幂等与子进程执行器
 ├── deploy/                 # 宿主机 systemd 单元与安装脚本
 ├── scripts/                # 发布构建与真实 Worker 端到端测试
@@ -63,7 +65,18 @@ sudo sh install-sub.sh
 deployhub sub --config /etc/deployhub/config.yaml
 ```
 
-### 2. CI 发布端（`gh-pub` / `cnb-pub` / `pub`）
+### 2. 从本地仓库发布（`ship`）
+
+在代码仓库目录中执行，依次推送当前分支、等待该提交的 GitHub Actions 全部通过、发布版本，并显示部署日志和结果：
+
+```bash
+deployhub ship                 # 应用名默认为小写仓库名，可用 --app 指定
+deployhub ship --no-ci         # 没有 CI，或代码不在 GitHub 上
+```
+
+查询 CI 使用的 GitHub 令牌依次取自 `GH_TOKEN`、`GITHUB_TOKEN`、`gh` 登录态和 git 凭据；公开仓库可以没有令牌。只推送当前提交，不推送标签；远端有本地没有的提交时停止。
+
+### 3. CI 发布端（`gh-pub` / `cnb-pub` / `pub`）
 
 CI 流水线按自身生态完成镜像推送或构建物归档后，向中继服务端发送 `<branch>/<app>` 更新信号，默认同步打印所有在线订阅主机的实时输出并以汇总退出码结束：
 
@@ -78,22 +91,22 @@ deployhub cnb-pub
 deployhub pub --branch main --app demo-api --version 7e03646 --message "fix: health check"
 ```
 
-### 3. GitHub Webhook 触发
+### 4. GitHub Webhook 触发
 
 代码仓库无需包含任何部署步骤：指定的 GitHub Actions 工作流在默认分支推送后运行成功，GitHub 即通知中继服务端发布 `<branch>/<app>`。配置方法见[架构规范](docs/dev-spec/architecture.md#维护流程)。
 
-### 4. 版本与在线状态查询（`status`）
+### 5. 版本与在线状态查询（`status`）
 
 ```bash
 deployhub status          # 加 --json 输出结构化结果
 ```
 
-### 5. 退出码
+### 6. 退出码
 
 | 退出码 | 含义 |
 |--------|------|
 | `0` | 全部目标主机部署成功（或版本已部署） |
-| `1` | 任一主机部署失败，或请求、等待出错 |
+| `1` | 任一主机部署失败，CI 未通过，版本已过时，或请求、等待出错 |
 | `2` | 发布时没有在线订阅主机 |
 | `64` | 参数或环境变量错误 |
 
@@ -101,8 +114,8 @@ deployhub status          # 加 --json 输出结构化结果
 
 | 配置项 / 环境变量 | 适用端 | 说明 |
 |--------|--------|------|
-| `DEPLOYHUB_URL` | `pub` / `status` | 中继服务端 HTTPS 地址（如 `https://cd.example.com`） |
-| `DEPLOYHUB_TOKEN` | `pub` / `status` | 静态发布或只读查询令牌；GitHub Actions 启用 OIDC 时无需配置 |
+| `DEPLOYHUB_URL` | `ship` / `pub` / `status` | 中继服务端 HTTPS 地址（如 `https://cd.example.com`） |
+| `DEPLOYHUB_TOKEN` | `ship` / `pub` / `status` | 静态发布或只读查询令牌；GitHub Actions 启用 OIDC 时无需配置 |
 | `server_url` | `sub`（`config.yaml`） | 中继服务端 WebSocket 地址（如 `wss://cd.example.com/ws`） |
 | `host_id` / `host_token` | `sub`（`config.yaml`） | 宿主机唯一标识与专属接入令牌 |
 | `state_file` | `sub`（`config.yaml`） | 本机已部署版本记录路径（默认 `/var/lib/deployhub/state.json`） |

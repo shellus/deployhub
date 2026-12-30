@@ -102,6 +102,8 @@ type PublishRequest struct {
 	Message  string         `json:"message"`
 	Author   string         `json:"author"`
 	Metadata map[string]any `json:"metadata"`
+	// RejectStale 要求服务端在已发布过 run_id 更大的构建时拒绝本次发布
+	RejectStale bool `json:"reject_stale,omitempty"`
 }
 
 type Publication struct {
