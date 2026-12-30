@@ -62,6 +62,12 @@ class DeployComposeImageTest(unittest.TestCase):
         self.assertEqual((code, self.used()), (1, COMPOSE.format(OLD)))
         self.assertIn("已回滚", out)
 
+    def test_uses_given_compose_command(self):
+        self.write("wrapper", '#!/bin/sh\necho wrapped >>calls\nexec docker compose "$@"\n')
+        code, out = self.deploy("--compose", "sh ./wrapper")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.calls().count("wrapped"), self.calls().count("compose up"))
+
     def test_leaves_service_untouched_when_not_ready(self):
         cases = {"镜像不存在": ("no-image", "", ()), "提交号不符": ("revision", OLD, ()), "切换前命令失败": ("x", "", ("--before", "false"))}
         for name, (path, text, args) in cases.items():
