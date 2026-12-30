@@ -15,7 +15,7 @@ case "$1" in
   create) echo box ;;
   cp) [ ! -e "$T/no-files" ] && mkdir "$4" && echo new >"$4/app.js" && echo sample >"$4/config.yaml" ;;
 esac""",
-    "systemctl": 'echo "systemctl $*" >>"$T/calls"',
+    "systemctl": 'echo "systemctl $*" >>"$T/calls"; [ "$1" != show ] || cat "$T/restarts-$(basename "$(readlink "$T/opt/current")")" 2>/dev/null || echo 0',
     "journalctl": "echo log",
     "curl": """! grep -q "$(cat "$T/broken" 2>/dev/null || echo none)" <<X
 $(readlink "$T/opt/current")
@@ -44,7 +44,7 @@ class DeploySystemdImageTest(unittest.TestCase):
 
     def deploy(self, *args, version=NEW):
         env = dict(os.environ, T=str(self.t), PATH="%s:%s" % (self.t / "bin", os.environ["PATH"]),
-                   DEPLOYHUB_VERSION=version, RETRY_DELAY="0")
+                   DEPLOYHUB_VERSION=version, RETRY_DELAY="0", SETTLE="0")
         r = subprocess.run(["sh", str(SCRIPT), "--image", "ghcr.io/example-org/demo", "--dir", str(self.opt),
                             "--unit", "demo-api", "--unit", "demo-web", "--health", "http://127.0.0.1:1/health",
                             "--link", "config.yaml", "--timeout", "0"] + list(args),
@@ -70,6 +70,12 @@ class DeploySystemdImageTest(unittest.TestCase):
         code, out = self.deploy()
         self.assertEqual((code, self.current()), (1, "releases/" + OLD))
         self.assertIn("已切回", out)
+
+    def test_switches_back_when_service_keeps_restarting(self):
+        (self.t / ("restarts-" + NEW)).write_text("1")
+        code, out = self.deploy()
+        self.assertEqual((code, self.current()), (1, "releases/" + OLD))
+        self.assertIn("没有稳定运行", out)
 
     def test_leaves_service_untouched_when_not_ready(self):
         for name, prepare, args in (

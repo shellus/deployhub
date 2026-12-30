@@ -71,8 +71,12 @@ healthy() {
       sleep 1
     done
   done
-  # shellcheck disable=SC2086
-  systemctl is-active --quiet $UNITS
+  # 没有 HTTP 接口的服务只能看是否持续运行：稍等后仍在运行且没有自动重启过
+  sleep "${SETTLE:-5}"
+  for unit in $UNITS; do
+    systemctl is-active --quiet "$unit" && [ "$(systemctl show -p NRestarts --value "$unit")" = 0 ] ||
+      { echo "$unit 启动后没有稳定运行" >&2; return 1; }
+  done
 }
 use() {
   ln -sfn "$1" "$DIR/current.new" && mv -T "$DIR/current.new" "$DIR/current"
