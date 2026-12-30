@@ -45,13 +45,11 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.8", "3.x"]
+        python: ["3.8", "3"]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python }}
-      - run: python3 -m unittest discover -s tests -v
+      # runner 镜像不再提供 3.8，使用官方容器覆盖最低支持版本
+      - run: docker run --rm -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 python:${{ matrix.python }} python3 -m unittest discover -s tests -v
 
   e2e:
     runs-on: ubuntu-latest

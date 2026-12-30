@@ -18,3 +18,4 @@ coverage/
 wrangler.local.jsonc
 .secrets*.json
 __pycache__/
+.assetroom-state.json
